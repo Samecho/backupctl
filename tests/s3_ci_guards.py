@@ -115,6 +115,25 @@ class CloudGuardsTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     s3_ci.session_environment()
 
+    def test_restore_report_checks_each_file_before_recording_success(self):
+        target = self.work / "restored"
+        target.mkdir()
+        item = target / "synthetic.txt"
+        item.write_bytes(b"content")
+        expected = {name: list(entry) for name, entry in s3_ci.inventory(target).items()}
+        metrics = {"store": {"get_requests": 4, "get_attempts": 5, "download_bytes": 123}}
+        result = s3_ci.restore_evidence("snapshot", target, expected, metrics, 0.125)
+        self.assertTrue(result["content_and_metadata_match"])
+        self.assertEqual(result["wall_seconds"], 0.125)
+        self.assertEqual(result["store"]["get_attempts"], 5)
+        self.assertEqual(result["files"], [{
+            "path": "synthetic.txt", "source_sha256": expected["synthetic.txt"][1],
+            "restored_sha256": expected["synthetic.txt"][1],
+        }])
+        item.write_bytes(b"wrong content")
+        with self.assertRaisesRegex(RuntimeError, "differs from the source inventory"):
+            s3_ci.restore_evidence("snapshot", target, expected, metrics, 0.125)
+
     def test_a_network_error_or_expired_token_cannot_count_as_iam_denial(self):
         cloud = s3_ci.Cloud(self.work, self.summary, {})
         for code, diagnostic, accepted in [

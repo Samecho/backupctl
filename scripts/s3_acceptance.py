@@ -132,8 +132,14 @@ def main():
             run(fresh, "restore", "--snapshot", snapshot["snapshot_id"], "--target", target,
                 profile=read_profile)
             assert inventory(target) == (original if index < 2 else current)
+        phases = ["first", "unchanged", "incremental", "resumed"]
+        summaries = {
+            phase: {"snapshot_id": row["snapshot_id"], "chunk_upload_bytes": row["chunk_upload_bytes"],
+                    "store": row["store"]}
+            for phase, row in zip(phases, snapshots)
+        }
         summary.update(passed=True, snapshot_ids=[row["snapshot_id"] for row in snapshots],
-                       unchanged_chunk_upload_bytes=0, fresh_state_restore=True)
+                       unchanged_chunk_upload_bytes=0, fresh_state_restore=True, backup_phases=summaries)
         summary_path.write_text(json.dumps(summary, indent=2) + "\n")
         print(json.dumps(summary), flush=True)
 

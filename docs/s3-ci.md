@@ -58,6 +58,13 @@ objects are no longer retained. The reports do not contain credentials or the
 synthetic source files. Artifacts expire after seven days, so save them in the
 repository's validation records after inspection.
 
+The backup phase rows in `summary.json` record chunk upload bytes and the store's
+operation and attempt counts for each snapshot. The `reader-checks.json` report
+records wall time for each `restore` command, store counts including retries,
+download bytes, and the source and restored SHA-256 for every file. Restore
+timing starts after the standalone `verify` command. The files in the report
+come from the synthetic acceptance input.
+
 The small cloud run does not repeat the 50 GiB local performance test. S3 request,
 storage, and transfer prices still apply to the account's credits or allowances.
 Do not upgrade the account to a Paid plan to run this test. The bucket and roles

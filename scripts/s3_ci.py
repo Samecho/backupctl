@@ -135,6 +135,18 @@ def inspect_writer(cloud):
             "object_count": len(objects), "stored_bytes": sum(item["Size"] for item in objects)}
 
 
+def restore_evidence(snapshot, target, expected, result, seconds):
+    actual = {name: list(value) for name, value in inventory(target).items()}
+    if actual != expected:
+        raise RuntimeError("restore-only content or metadata differs from the source inventory")
+    files = [
+        {"path": name, "source_sha256": expected[name][1], "restored_sha256": entry[1]}
+        for name, entry in actual.items() if not entry[0]
+    ]
+    return {"snapshot_id": snapshot, "wall_seconds": seconds, "store": result["store"],
+            "content_and_metadata_match": True, "files": files}
+
+
 def inspect_reader(cloud, binary):
     summary, work = cloud.summary, cloud.work
     state = work / "reader-state"
@@ -145,14 +157,15 @@ def inspect_reader(cloud, binary):
     listed = cloud.cpp(binary, state, "list")
     if {row["snapshot_id"] for row in listed} != set(summary["snapshot_ids"]):
         raise RuntimeError("restore-only listing differs from the writer snapshots")
+    restores = []
     for index, snapshot in enumerate(summary["snapshot_ids"]):
         cloud.cpp(binary, state, "verify", "--snapshot", snapshot)
         target = work / f"reader-restored-{index}"
-        cloud.cpp(binary, state, "restore", "--snapshot", snapshot, "--target", target)
-        actual = {name: list(value) for name, value in inventory(target).items()}
+        started = time.perf_counter()
+        result, = cloud.cpp(binary, state, "restore", "--snapshot", snapshot, "--target", target)
+        seconds = time.perf_counter() - started
         expected = summary["original_inventory" if index < 2 else "current_inventory"]
-        if actual != expected:
-            raise RuntimeError("restore-only content or metadata differs from the source inventory")
+        restores.append(restore_evidence(snapshot, target, expected, result, seconds))
     cloud.request("put-object", "--key", summary["prefix"] + "/reader-write-denied",
                   "--body", work / "conditional-probe.txt", "--server-side-encryption", "AES256",
                   expected_error="AccessDenied")
@@ -165,7 +178,8 @@ def inspect_reader(cloud, binary):
         raise RuntimeError("a failed restore-only backup published a snapshot")
     return {"fresh_read_only_restore": True, "content_and_metadata_match": True,
             "read_only_put_and_delete_denied": True, "outside_prefix_list_denied": True,
-            "cpp_backup_permission_error": True, "snapshot_count": len(after)}
+            "cpp_backup_permission_error": True, "snapshot_count": len(after),
+            "restores": restores}
 
 
 def cleanup(cloud):
